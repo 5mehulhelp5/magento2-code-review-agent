@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { loadConfig } from "./core/config.js";
+import { registerTools } from "./tools/register.js";
+
+async function main() {
+  const config = loadConfig();
+  const server = new McpServer({
+    name: "magento-architect-ai",
+    version: "0.1.0"
+  });
+
+  registerTools(server, config);
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
+
+main().catch((error: unknown) => {
+  // MCP stdio protocol uses stdout; diagnostics must go to stderr.
+  console.error("Magento Architect AI failed to start:", error);
+  process.exit(1);
+});
