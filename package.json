@@ -4,7 +4,7 @@
   "description": "Local-first MCP server for Adobe Commerce and Magento 2 project inspection and code review.",
   "type": "module",
   "bin": {
-    "magento-architect-ai": "dist/index.js"
+    "magento2-code-review-agent": "dist/index.js"
   },
   "files": ["dist", "README.md", "LICENSE"],
   "engines": {
