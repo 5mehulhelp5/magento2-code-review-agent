@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+const status = z
+  .enum(["implemented", "partial", "missing"])
+  .optional()
+  .describe("Implementation status, when the item is a feature: implemented, partial or missing");
+
+export const findingSchema = z.object({
+  severity: z.enum(["critical", "high", "medium", "low", "good"]),
+  file: z.string().min(1).describe("Path relative to the reviewed project root"),
+  line: z.number().int().positive().optional(),
+  endLine: z.number().int().positive().optional(),
+  status,
+  issue: z.string().min(1).describe("Issue / gap, one short sentence"),
+  impact: z.string().min(1).describe("Impact, one short sentence"),
+  fix: z.string().min(1).describe("Recommended fix, one short sentence")
+});
+
+const assessmentEntry = z.object({
+  rating: z.enum(["good", "fair", "weak", "poor", "not-assessed"]),
+  summary: z.string().describe("One-line justification")
+});
+
+export const reviewReportShape = {
+  title: z.string().optional().describe("Report title, e.g. 'Vendor_Module Review Report'"),
+  scope: z.string().optional().describe("What was reviewed"),
+  findings: z.array(findingSchema).describe("Verified findings only"),
+  assessment: z
+    .object({
+      architecture: assessmentEntry.optional(),
+      security: assessmentEntry.optional(),
+      codeQuality: assessmentEntry.optional(),
+      testCoverage: assessmentEntry.optional(),
+      documentation: assessmentEntry.optional(),
+      productionReadiness: assessmentEntry.optional()
+    })
+    .optional(),
+  roadmap: z
+    .array(
+      z.object({
+        priority: z.enum(["P0", "P1", "P2", "P3"]),
+        item: z.string().min(1),
+        benefit: z.string().min(1),
+        status
+      })
+    )
+    .optional(),
+  nextSteps: z.array(z.string().min(1)).optional().describe("Top actions in implementation order; only the first 5 are shown"),
+  notes: z.array(z.string()).optional().describe("Short caveats, e.g. heuristic-only scan")
+};

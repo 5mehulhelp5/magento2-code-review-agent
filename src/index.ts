@@ -3,13 +3,17 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { loadConfig } from "./core/config.js";
 import { registerTools } from "./tools/register.js";
+import { SERVER_INSTRUCTIONS } from "./report/guidelines.js";
 
 async function main() {
   const config = loadConfig();
-  const server = new McpServer({
+  const server = new McpServer(
+    {
       name: "magento2-code-review-agent",
       version: "0.1.1"
-  });
+    },
+    { instructions: SERVER_INSTRUCTIONS }
+  );
 
   registerTools(server, config);
   const transport = new StdioServerTransport();

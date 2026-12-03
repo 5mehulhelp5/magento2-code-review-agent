@@ -26,7 +26,7 @@
 - Git diff inspection
 - introduced-by-change attribution
 - cross-file context
-- finding deduplication and reports
+- finding deduplication and reports (four-section Markdown report, severity sorting and duplicate merging delivered early in v0.1.x)
 
 ## v1.0.0 – Stable release
 - version-specific rules
