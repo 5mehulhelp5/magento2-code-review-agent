@@ -1,12 +1,16 @@
 {
   "name": "magento2-code-review-agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first MCP server for Adobe Commerce and Magento 2 project inspection and code review.",
   "type": "module",
   "bin": {
     "magento2-code-review-agent": "dist/index.js"
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -17,7 +21,13 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "prepare": "npm run build"
   },
-  "keywords": ["mcp", "magento", "adobe-commerce", "code-review", "cursor"],
+  "keywords": [
+    "mcp",
+    "magento",
+    "adobe-commerce",
+    "code-review",
+    "cursor"
+  ],
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",
