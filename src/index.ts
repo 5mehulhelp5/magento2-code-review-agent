@@ -7,8 +7,8 @@ import { registerTools } from "./tools/register.js";
 async function main() {
   const config = loadConfig();
   const server = new McpServer({
-    name: "magento-architect-ai",
-    version: "0.1.0"
+      name: "magento2-code-review-agent",
+      version: "0.1.1"
   });
 
   registerTools(server, config);
