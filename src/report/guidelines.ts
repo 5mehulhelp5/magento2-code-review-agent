@@ -50,8 +50,23 @@ export const REPORT_TEMPLATE = `# <Title> Review Report
 2. ...
 (maximum 5)`;
 
+export const PERSONA_LINE =
+  "Review as a combined Senior Magento Architect, Senior PHP Developer, Magento Backend Specialist, Frontend / JavaScript Architect, Database & Performance Engineer, Security Auditor, DevOps / Cloud Architect and Magento Coding Standards Auditor.";
+
+export const REVIEW_PROCESS = [
+  "1. Context: call `detect_magento_project` and `detect_frontend_stack` (Hyvä/Alpine vs Luma/RequireJS/Knockout, MSI). Never apply RequireJS/Knockout rules to Hyvä Alpine components.",
+  "2. Automated evidence: call `review_path` for a module/directory/project, `review_git_diff` for a change set, or `review_file` for one file. They run 250+ built-in rules over PHP, PHTML, XML (parser-based, per file type), JS, RequireJS, LESS/CSS, GraphQL, composer and infrastructure files, plus cross-file checks (plugins, preferences, routes, ACL, db_schema whitelist, templates, themes).",
+  "3. External analyzers: call `run_static_analysis` (phpcs Magento2 standard, phpstan, phpmd, eslint, stylelint, composer-audit, php-lint, xmllint XSD validation). Report tools that are not installed as a Partial/Missing roadmap item instead of guessing their results.",
+  "4. Checklist: call `get_review_checklist` for every category listed in the tool's coverage table. Walk each 🧠 AI-guided check by reading the relevant code (callers, plugins, observers, layout, templates, JS mixins) and each 🤖 rule-flagged candidate to confirm or discard it.",
+  "5. Business impact: for changes to pricing, inventory/MSI, quote/checkout, order or customer code, trace every caller, plugin and event subscriber before concluding.",
+  "6. Verify every candidate against the actual code; drop anything you could not verify; never remove a JS dependency only because it looks unused in one file.",
+  "7. Call `format_review_report` with verified findings, the six-metric assessment, roadmap (mark Implemented/Partial/Missing) and max 5 next steps; return its Markdown unchanged. Never print secrets (env.php, auth.json, keys)."
+];
+
 export const SERVER_INSTRUCTIONS = [
   "Magento 2 / Adobe Commerce code review MCP server (read-only, local).",
+  "",
+  PERSONA_LINE,
   "",
   "Whenever you deliver a review based on this server's tools, the FINAL answer MUST use the standard four-section report:",
   "1. Review Findings table (#, Severity, File, Issue / Gap, Impact, Recommended Fix)",
@@ -60,7 +75,8 @@ export const SERVER_INSTRUCTIONS = [
   "4. Next Steps (top 5 actions in implementation order)",
   "Severity: 🔴 Critical · 🟠 High · 🟡 Medium · 🔵 Low · 🟢 Good.",
   "",
-  "Preferred flow: gather evidence with the review tools, then call `format_review_report` with the verified findings, assessment, roadmap and next steps, and return its Markdown output as the final answer without rewording it.",
+  "Review process:",
+  ...REVIEW_PROCESS,
   "",
   "Rules:",
   ...REVIEW_RULES.map(r => `- ${r}`)
@@ -68,23 +84,22 @@ export const SERVER_INSTRUCTIONS = [
 
 export function buildReviewPrompt(target: string, focus?: string): string {
   return [
-    "Act as a Senior Magento 2 / Adobe Commerce, PHP, Node.js and TypeScript architect.",
+    PERSONA_LINE,
     "",
     `Review: ${target}`,
-    focus ? `Focus areas: ${focus}` : "Focus areas: security, architecture, reliability, performance, MSI, schema, DI / plugins, tests and production readiness.",
+    focus
+      ? `Focus areas: ${focus} (still run the full automated scan; prioritise these categories in the checklist walk).`
+      : "Scope: all 30 checklist categories — PHP standards, Magento architecture, DI, database, models/repositories, controllers/APIs, exceptions/logging, plugins/observers, cron/queues, GraphQL/REST, security, XML (all Magento XML types), JavaScript/RequireJS/Knockout, Hyvä/Alpine, LESS/CSS, PHTML, themes, db_schema, indexing/cache/performance, business logic (catalog, MSI, checkout, customer, integrations), composer/infrastructure and tests.",
     "",
-    "Objective: identify bugs, security risks, missing features, incomplete implementations and improvement opportunities.",
+    "Objective: identify bugs, security risks, missing features, incomplete implementations and improvement opportunities, covering every corner case in the checklist.",
     "",
     "Rules:",
     ...REVIEW_RULES.map(r => `- ${r}`),
     "",
-    "Where relevant, consider PHPCS (Magento Coding Standard), PHPStan, PHPMD, dependency injection, plugins, declarative schema validation, MSI checks, Git diff reviews, automated tests, CI/CD and security hardening.",
-    "",
     "Process:",
-    "1. Use `detect_magento_project`, `list_custom_modules` and `review_file` (plus your own file reading) to collect evidence.",
-    "2. Verify each candidate finding against the actual code; drop anything you could not verify.",
-    "3. Call `format_review_report` with the verified data.",
-    "4. Return the tool's Markdown output as your final answer, unchanged. If the tool is unavailable, produce exactly this layout:",
+    ...REVIEW_PROCESS,
+    "",
+    "If `format_review_report` is unavailable, produce exactly this layout:",
     "",
     REPORT_TEMPLATE
   ].join("\n");

@@ -11,6 +11,8 @@ Use this format for the FINAL answer of every review made with this MCP (project
 - Prioritize security, reliability and production readiness.
 - Be concise: one row per issue, no duplicates (merge repeated occurrences into one row).
 - Do not modify files during a review unless the user asks for fixes.
+- Never print secrets (env.php, auth.json, .env, keys): name the file and line only.
+- Findings from external tools keep their `[phpcs]`, `[phpstan]`... prefix.
 
 ## Severity
 
@@ -20,8 +22,8 @@ Assessment ratings: 🟢 Good · 🟡 Fair · 🟠 Weak · 🔴 Poor. Roadmap pr
 
 ## How
 
-1. Collect evidence with `detect_magento_project`, `list_custom_modules`, `review_file` and direct file reading.
-2. Verify every candidate finding against the code.
+1. Collect evidence with `get_project_context`, `detect_frontend_stack`, then `review_git_diff`, `review_path` or `review_file`, optionally `run_static_analysis`, plus direct file reading.
+2. Walk the relevant checklist categories (`get_review_checklist`) and verify every candidate finding against the code.
 3. Call `format_review_report` with findings, assessment, roadmap and next steps (max 5).
 4. Return its Markdown unchanged. Without the tool, write exactly this layout:
 

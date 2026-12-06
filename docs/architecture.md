@@ -1,14 +1,32 @@
 # Architecture
 
-Magento Architect AI is a local stdio MCP server.
+Magento Architect AI is a local, read-only stdio MCP server. It does not call any LLM API; it gives the client model verified evidence, a 30-category checklist and a fixed report format.
 
-- `core/config.ts`: resolves the allowed project root and runtime settings.
-- `core/project.ts`: project detection, safe path resolution and custom module discovery.
-- `analyzers/php-heuristics.ts`: deterministic starter rules.
-- `tools/register.ts`: exposes MCP tools and the `magento_code_review` prompt.
-- `report/format.ts`: renders the four-section review report (findings, assessment, roadmap, next steps), sorts by severity and merges duplicates.
-- `report/schema.ts`: zod input schema for `format_review_report`.
-- `report/guidelines.ts`: shared review rules, report template, server instructions and prompt text.
-- `index.ts`: starts the MCP server over stdio and sends the report-format instructions to the client.
+## Layers
 
-The design separates deterministic findings from AI interpretation. Cursor's model can reason over tool evidence and repository context, but the MCP server itself does not call an external LLM API.
+- `index.ts`: starts the server (v0.3.0) and sends the review instructions.
+- `core/config.ts`, `core/project.ts`: allowed project root, safe path resolution, module discovery.
+- `core/files.ts`: file-kind detection and bounded directory walk.
+- `core/frontend.ts`: detects Hyvä / Luma / Breeze / PWA per theme and per file, plus MSI.
+- `core/classes.ts`: PSR-4 class resolver (app/code, `vendor/composer/autoload_psr4.php`, root composer.json). Reports "missing" only when the namespace prefix is known.
+- `core/git.ts`: changed files and changed line ranges (`git diff --unified=0`), ref validation.
+- `core/runners.ts`: optional external tools (phpcs, phpstan, phpmd, eslint, stylelint, composer audit, php -l, xmllint with a Magento URN→XSD catalog). `execFile` without a shell, timeout (`MAGENTO_RUNNER_TIMEOUT_MS`) and output limits; missing tools are reported as skipped.
+- `analyzers/source.ts`: masks comments and strings without shifting offsets, finds functions, loops and brace depth.
+- `analyzers/rule-engine.ts`: declarative pattern rules (path filters, masked/raw text, multiline, once-per-file).
+- `analyzers/php-heuristics.ts`, `templates.ts`, `javascript.ts`, `styles.ts`, `graphql.ts`, `project-files.ts`: per-file rules for PHP, phtml, JS/RequireJS, LESS/CSS, GraphQL schema, composer and infrastructure files.
+- `analyzers/xml/parser.ts`, `xml/magento-xml.ts`: dependency-free XML parser with line numbers; 30 Magento XML types with root/URN checks and type-specific rules; extracts facts (classes, plugins, preferences, routes, ACL, observers...) for cross-file checks.
+- `analyzers/project.ts`: cross-file checks (class/method references, plugin rules, preference/frontName/observer conflicts, ACL, db_schema whitelist, module structure, layout templates, RequireJS map, theme overrides, indexer/mview, queues, secret files tracked in Git).
+- `checklist/source.ts`, `checklist/catalog.ts`: the 30-category checklist (755 checks), each marked 🤖 rule-assisted, 🧰 tool-assisted or 🧠 AI-guided and linked to rule ids.
+- `engine.ts`: runs a review over paths or a Git diff, filters diff findings to changed lines, never reads `app/etc/env.php`, `auth.json`, `.env` or keys.
+- `tools/register.ts`: MCP tools, checklist resources and the `magento_code_review` prompt.
+- `report/*`: the four-section report (findings, assessment, roadmap, next steps), severity sorting and duplicate merging.
+
+## Tools
+
+`detect_magento_project`, `get_project_context`, `list_custom_modules`, `detect_frontend_stack`, `review_file`, `review_path`, `review_git_diff`, `run_static_analysis`, `get_review_checklist`, `list_review_rules`, `format_review_report`.
+
+Resources: `magento-review://checklist`, `magento-review://checklist/{C01..C30}`, `magento-review://rules`.
+
+## Security model
+
+Read-only; every path is resolved inside the project root; secret files are never read and secret values in evidence are masked; external tools run only on request, without a shell, with timeouts.
