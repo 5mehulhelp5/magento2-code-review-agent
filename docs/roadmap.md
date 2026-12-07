@@ -35,6 +35,13 @@
 - Hyvä / Luma / Breeze / PWA detection per theme and per file
 - secrets never read or printed
 
+## v0.4.0 – Fast one-call review (delivered)
+- `review_path` / `review_git_diff` return project context, frontend stack, grouped findings with evidence lines, external analyzers and the relevant AI-guided checks in one compact response (about 4x less output)
+- external analyzers run in parallel and by default for module, directory and diff scopes; runners with no matching files are skipped
+- XSD validation falls back to PHP ext-dom when xmllint is not installed
+- `composer audit` parsing fixed; global composer preferred over an old vendor/bin/composer
+- server instructions and skills describe the fast path (one evidence call, one read batch, one report)
+
 ## Next
 - PHP AST (nikic/php-parser via a PHP runner) for data-flow checks such as N+1 across methods
 - version-specific rule sets (2.4.4 to 2.4.8)
