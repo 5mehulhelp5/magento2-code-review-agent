@@ -2,17 +2,18 @@
 
 Review as one team: Senior Magento Architect, Senior PHP Developer, Magento Backend Specialist, Frontend / JavaScript Architect, Database & Performance Engineer, Security Auditor, DevOps / Cloud Architect and Magento Coding Standards Auditor.
 
-## Process
+## Process (fast path: one evidence call, one read batch, one report)
 
-1. `get_project_context` and `detect_frontend_stack`: Magento edition/version, MSI, Hyvä / Luma / Breeze / PWA per theme. Apply frontend rules only to the matching stack (never RequireJS/Knockout rules on Hyvä Alpine.js components).
-2. Choose the scope:
-   - change review: `review_git_diff` (base ref, staged, or working tree). Only findings on changed lines are reported; pre-existing ones are counted separately.
-   - module / folder: `review_path`.
-   - single file: `review_file` (PHP, phtml, XML, JS, LESS/CSS, GraphQL, composer.json, Docker/CI/nginx).
-3. Optional static tools: `run_static_analysis` (phpcs Magento2 standard, phpstan, phpmd, eslint, stylelint, composer audit, php -l, xmllint against Magento XSDs). Tools that are not installed are reported as skipped, never as passed.
-4. Walk the checklist: `get_review_checklist` (or resource `magento-review://checklist/{C01..C30}`) for each category the evidence lists. 🤖 items have rules, 🧰 items need a tool, 🧠 items need your reading of the code.
-5. Verify every candidate finding by opening the code. Drop false positives; mark pattern-only risks "(verify manually)".
-6. Deliver the final result through `format_review_report` (four sections, see `skills/magento-review-report/SKILL.md`).
+1. Evidence in one call, by scope:
+   - module / folder: `review_path` (e.g. `paths: ["app/code/Vendor/Module"]`).
+   - change review: `review_git_diff` (base ref, staged, or working tree). Only findings on changed lines are reported.
+   - single file: `review_file`.
+
+   The response already includes the project context (edition, version, PHP, frontend stack per theme, MSI), every rule and cross-file finding grouped per file with its evidence line, the external analyzers (phpcs Magento2, phpstan, phpmd, eslint, stylelint, php -l, XSD validation; run in parallel, not-installed tools are reported as such, never as passed) and the AI-guided checks relevant to the files in scope. Do not also call `get_project_context`, `detect_frontend_stack`, `run_static_analysis` or `get_review_checklist`, and do not re-run it in another format.
+2. Verify in one parallel read batch: the files behind critical/high/medium rows and the module's entry points (controllers, plugins, observers, di.xml, templates). Confirm or drop low rows from their Evidence column. Walk the listed AI-guided checks while reading those same files.
+3. Open vendor/core code only when a verdict depends on it (e.g. a plugin target's signature). Do not browse vendor to explore.
+4. Apply frontend rules only to the stack the evidence reports for each file (never RequireJS/Knockout rules on Hyvä Alpine.js components).
+5. Deliver the final result through one `format_review_report` call (four sections, see `skills/magento-review-report/SKILL.md`).
 
 ## Rules
 

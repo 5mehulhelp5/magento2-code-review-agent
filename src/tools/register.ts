@@ -3,19 +3,21 @@ import path from "node:path";
 import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AppConfig } from "../core/config.js";
-import { detectProject, listCustomModules, resolveProjectPath } from "../core/project.js";
+import { detectProject, listCustomModules, projectSummary, resolveProjectPath } from "../core/project.js";
 import { detectFrontend } from "../core/frontend.js";
 import { RUNNERS, type RunnerName } from "../core/runners.js";
 import { fileKind } from "../core/files.js";
 import type { FileKind, ReviewFinding } from "../analyzers/types.js";
-import { coverageFor, NEVER_READ, runReview, type ReviewResult } from "../engine.js";
+import { DEFAULT_SCOPED_RUNNERS, NEVER_READ, runReview, type ReviewResult } from "../engine.js";
+import { jsonEvidence, renderEvidence } from "../report/evidence.js";
 import { CHECKLIST, coverageStats, findCategory, renderChecklist, renderRules } from "../checklist/catalog.js";
-import { renderFindingsTable, renderReviewReport, type ReportFinding } from "../report/format.js";
+import { renderReviewReport, type ReportFinding } from "../report/format.js";
 import { buildReviewPrompt } from "../report/guidelines.js";
 import { reviewReportShape } from "../report/schema.js";
 
 function result(data: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+  // Compact JSON: indentation roughly doubles the tokens the model has to read.
+  return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
 }
 
 function markdown(text: string) {
@@ -25,7 +27,6 @@ function markdown(text: string) {
 const HEURISTIC_NOTE =
   "Automated evidence only: rule-flagged items marked (verify manually) are candidates. Confirm each in context, walk the AI-guided checklist items, then call format_review_report.";
 
-const SEVERITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
 export function toReportFinding(file: string, f: ReviewFinding): ReportFinding {
   const prefix = f.source && f.source !== "built-in" ? `[${f.source}] ` : "";
@@ -41,45 +42,9 @@ export function toReportFinding(file: string, f: ReviewFinding): ReportFinding {
 
 const FILE_TYPES = ["php", "phtml", "xml", "js", "requirejs-config", "html", "less", "css", "graphqls", "composer", "json", "dockerfile", "compose", "workflow", "shell", "nginx", "htaccess", "gitignore", "other"] as const;
 
-function renderEvidence(r: ReviewResult, maxRows: number): string {
-  const out: string[] = ["# Automated Review Evidence", ""];
-  out.push(`**Scope:** ${r.scope}`);
-  const fe = r.frontend;
-  out.push(
-    `**Frontend:** ${fe.projectStack}${fe.hyvaVersion ? ` (Hyvä ${fe.hyvaVersion})` : ""}${fe.themes.length ? ` · themes: ${fe.themes.map(t => `${t.code}=${t.stack}`).join(", ")}` : ""} · **MSI:** ${fe.msiInstalled ? "installed" : "not detected"}`
-  );
-  const kinds = Object.entries(r.kinds).map(([k, n]) => `${k} ${n}`).join(" · ");
-  out.push(`**Files reviewed:** ${kinds || "none"}`);
-  if (r.runnerResults.length) out.push(`**External analyzers:** ${r.runnerResults.map(x => `${x.tool} ${x.status === "ok" ? "✓" : `— ${x.status}`}`).join(" · ")}`);
-  out.push("");
-  const sorted = [...r.findings].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
-  const shown = sorted.slice(0, maxRows);
-  out.push(renderFindingsTable(shown.map(f => toReportFinding(f.file ?? "", f))).replace("## 1. Review Findings", "## Candidate Findings"));
-  if (sorted.length > shown.length) out.push(`> ${sorted.length - shown.length} lower-severity finding(s) not shown; raise maxFindings or narrow the path.`, "");
-  const cov = coverageFor(r);
-  if (cov.length) {
-    out.push("## Checklist coverage for this scope", "", "| Category | 🤖 Rule-assisted checks | Rule hits | 🧠 AI-guided checks to verify |", "|----------|------------------|-----------|-------------------------|");
-    for (const c of cov) out.push(`| ${c.category.id} ${c.category.title} | ${c.ruleItems} | ${c.findings} | ${c.aiItems} |`);
-    out.push("", "Call `get_review_checklist` with each category id above and verify every 🧠 item before the final report.", "");
-  }
-  for (const x of r.runnerResults) if (x.status !== "ok") out.push(`> ${x.tool}: ${x.message}`);
-  for (const n of r.notes) out.push(`> ${n}`);
-  out.push(`> ${HEURISTIC_NOTE}`, "");
-  return out.join("\n");
-}
-
-function jsonEvidence(r: ReviewResult, maxRows: number) {
-  return {
-    scope: r.scope,
-    frontend: r.frontend,
-    kinds: r.kinds,
-    files: r.files.length,
-    findings: r.findings.slice(0, maxRows),
-    totalFindings: r.findings.length,
-    runners: r.runnerResults.map(x => ({ tool: x.tool, status: x.status, message: x.message, findings: x.findings.length })),
-    coverage: coverageFor(r).map(c => ({ category: c.category.id, title: c.category.title, ruleHits: c.findings, aiGuidedChecks: c.aiItems })),
-    notes: [...r.notes, HEURISTIC_NOTE]
-  };
+async function evidence(root: string, r: ReviewResult, format: "markdown" | "json", maxRows: number, checklist = true) {
+  const opts = { maxRows, checklist, project: await projectSummary(root), note: HEURISTIC_NOTE };
+  return format === "json" ? result(jsonEvidence(r, opts)) : markdown(renderEvidence(r, opts));
 }
 
 const runnerEnum = z.enum(RUNNERS as [RunnerName, ...RunnerName[]]);
@@ -100,7 +65,7 @@ export function registerTools(server: McpServer, config: AppConfig) {
     "get_project_context",
     {
       title: "Get Magento Project Context",
-      description: "Return safe, high-level project context from composer.json, known project markers and the detected frontend stack."
+      description: "Return safe, high-level project context from composer.json, known project markers and the detected frontend stack. Not needed before review_path / review_git_diff / review_file: their output already includes this context."
     },
     async () => {
       const detected = await detectProject(config);
@@ -128,7 +93,7 @@ export function registerTools(server: McpServer, config: AppConfig) {
     "detect_frontend_stack",
     {
       title: "Detect Frontend Stack",
-      description: "Detect Hyvä/Alpine.js vs Luma (RequireJS/Knockout), Breeze or PWA Studio per theme, plus Hyvä version and MSI presence. Run before applying JavaScript rules."
+      description: "Detect Hyvä/Alpine.js vs Luma (RequireJS/Knockout), Breeze or PWA Studio per theme, plus Hyvä version and MSI presence. review_path / review_git_diff / review_file already include this; call it only for a standalone question."
     },
     async () => result(await detectFrontend(config.projectRoot))
   );
@@ -154,8 +119,7 @@ export function registerTools(server: McpServer, config: AppConfig) {
       if (!stat.isFile()) throw new Error("Requested path is not a file.");
       if (stat.size > config.maxFileBytes) throw new Error(`File exceeds configured size limit (${config.maxFileBytes} bytes).`);
       const r = await runReview(config, { paths: [relative], projectChecks });
-      if (format === "json") return result({ filePath: relative, findings: r.findings, notes: [...r.notes, HEURISTIC_NOTE] });
-      return markdown(renderEvidence(r, 500));
+      return evidence(config.projectRoot, r, format, 500, false);
     }
   );
 
@@ -164,19 +128,24 @@ export function registerTools(server: McpServer, config: AppConfig) {
     {
       title: "Review Module / Directory / Project",
       description:
-        "Scan a module (e.g. app/code/Vendor/Module), theme, directory or the whole project ('.' = app/code, app/design, config and infrastructure files) with all built-in rules and cross-file project checks. Optionally run external analyzers in the same call.",
+        "One-call review of a module (e.g. app/code/Vendor/Module), theme, directory or the whole project ('.' = app/code, app/design, config and infrastructure files). Returns project context (edition, version, frontend stack, MSI), all built-in rule and cross-file findings grouped per file with evidence lines, external analyzer results (run in parallel by default for module/directory scopes) and the AI-guided checklist items relevant to this scope. No need to call get_project_context, detect_frontend_stack, run_static_analysis or get_review_checklist separately.",
       inputSchema: {
         paths: z.array(z.string().min(1)).default(["."]).describe("Paths relative to the project root"),
-        runners: z.array(runnerEnum).optional().describe("Optional external analyzers to run as well"),
+        runners: z
+          .array(runnerEnum)
+          .optional()
+          .describe("External analyzers. Default: phpcs, phpstan, phpmd, eslint, stylelint, php-lint, xmllint (XSD) for module/directory scopes, none for the whole project. Pass [] to skip."),
+        checklist: z.boolean().default(true).describe("Append the AI-guided checks relevant to this scope"),
         maxFiles: z.number().int().positive().max(20000).default(3000),
         includeVendor: z.boolean().default(false).describe("Also scan vendor/ when a path includes it"),
         maxFindings: maxFindingsArg,
         format: formatArg
       }
     },
-    async ({ paths, runners, maxFiles, includeVendor, maxFindings, format }) => {
-      const r = await runReview(config, { paths, runners, maxFiles, includeVendor });
-      return format === "json" ? result(jsonEvidence(r, maxFindings)) : markdown(renderEvidence(r, maxFindings));
+    async ({ paths, runners, checklist, maxFiles, includeVendor, maxFindings, format }) => {
+      const wholeProject = paths.length === 0 || paths.some(p => p === "." || p === "./" || p === "");
+      const r = await runReview(config, { paths, runners: runners ?? (wholeProject ? [] : DEFAULT_SCOPED_RUNNERS), maxFiles, includeVendor });
+      return evidence(config.projectRoot, r, format, maxFindings, checklist);
     }
   );
 
@@ -192,14 +161,15 @@ export function registerTools(server: McpServer, config: AppConfig) {
         includeUntracked: z.boolean().default(true).describe("Include untracked files (working-tree mode only)"),
         onlyChangedLines: z.boolean().default(true),
         paths: z.array(z.string()).default([]).describe("Limit to these paths"),
-        runners: z.array(runnerEnum).optional(),
+        runners: z.array(runnerEnum).optional().describe("External analyzers on the changed files. Default: phpcs, phpstan, phpmd, eslint, stylelint, php-lint, xmllint. Pass [] to skip."),
+        checklist: z.boolean().default(true).describe("Append the AI-guided checks relevant to the changed files"),
         maxFindings: maxFindingsArg,
         format: formatArg
       }
     },
-    async ({ base, staged, includeUntracked, onlyChangedLines, paths, runners, maxFindings, format }) => {
-      const r = await runReview(config, { paths, runners, diff: { base, staged, includeUntracked, onlyChangedLines } });
-      return format === "json" ? result(jsonEvidence(r, maxFindings)) : markdown(renderEvidence(r, maxFindings));
+    async ({ base, staged, includeUntracked, onlyChangedLines, paths, runners, checklist, maxFindings, format }) => {
+      const r = await runReview(config, { paths, runners: runners ?? DEFAULT_SCOPED_RUNNERS, diff: { base, staged, includeUntracked, onlyChangedLines } });
+      return evidence(config.projectRoot, r, format, maxFindings, checklist);
     }
   );
 
@@ -208,7 +178,7 @@ export function registerTools(server: McpServer, config: AppConfig) {
     {
       title: "Run Static Analysis Tools",
       description:
-        "Run installed external analyzers and normalise their output: phpcs (Magento2 coding standard), phpstan, phpmd, eslint, stylelint, composer-audit (vulnerable/abandoned packages), php-lint (php -l) and xmllint (validates Magento XML against the real XSDs from vendor/magento). Tools that are not installed are reported as not-installed.",
+        "Run installed external analyzers (in parallel) and normalise their output. review_path / review_git_diff already run these by default for module scopes, so only call this for a different tool set: phpcs (Magento2 coding standard), phpstan, phpmd, eslint, stylelint, composer-audit (vulnerable/abandoned packages), php-lint (php -l) and xmllint (validates Magento XML against the real XSDs from vendor/magento; falls back to PHP ext-dom when xmllint is missing). Tools that are not installed are reported as not-installed.",
       inputSchema: {
         tools: z.array(runnerEnum).default(["phpcs", "phpstan", "phpmd", "eslint", "composer-audit", "php-lint", "xmllint"]),
         paths: z.array(z.string().min(1)).default(["."]),
@@ -220,7 +190,7 @@ export function registerTools(server: McpServer, config: AppConfig) {
     async ({ tools, paths, phpstanLevel, maxFindings, format }) => {
       const r = await runReview(config, { paths, runners: tools, phpstanLevel, projectChecks: false });
       const onlyRunner = { ...r, findings: r.findings.filter(f => f.source && f.source !== "built-in") };
-      return format === "json" ? result(jsonEvidence(onlyRunner, maxFindings)) : markdown(renderEvidence(onlyRunner, maxFindings));
+      return evidence(config.projectRoot, onlyRunner, format, maxFindings, false);
     }
   );
 
@@ -229,7 +199,7 @@ export function registerTools(server: McpServer, config: AppConfig) {
     {
       title: "Get Review Checklist",
       description:
-        "Return the 30-category Magento review checklist (PHP, architecture, DI, DB, models, controllers/APIs, logging, plugins/observers, cron/queues, GraphQL/REST, security, XML types, JS/RequireJS/Knockout, Hyvä/Alpine, LESS/CSS, PHTML, themes, schema, indexing/cache/performance, business logic/MSI/checkout, composer/infra/tests). Each check shows whether a built-in rule, an external tool or AI review covers it.",
+        "Return the 30-category Magento review checklist (PHP, architecture, DI, DB, models, controllers/APIs, logging, plugins/observers, cron/queues, GraphQL/REST, security, XML types, JS/RequireJS/Knockout, Hyvä/Alpine, LESS/CSS, PHTML, themes, schema, indexing/cache/performance, business logic/MSI/checkout, composer/infra/tests). Each check shows whether a built-in rule, an external tool or AI review covers it. review_path / review_git_diff already list the AI-guided checks relevant to the reviewed files; use this only to look up a specific category.",
       inputSchema: {
         category: z.string().optional().describe("C01–C30, the number or part of the title (e.g. 'security', 'di.xml', 'Hyvä')"),
         fileTypes: z.array(z.enum(FILE_TYPES)).optional().describe("Only categories that apply to these file types"),

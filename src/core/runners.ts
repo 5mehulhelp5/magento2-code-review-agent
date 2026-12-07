@@ -26,6 +26,17 @@ const R = ruleMap([
   { id: "PHP.SYNTAX_ERROR", category: "code-quality", severity: "critical", confidence: "high", title: "PHP syntax error", explanation: "The file cannot be parsed; the store or compilation fails.", recommendation: "Fix the syntax error reported by php -l.", kinds: ["php", "phtml"] }
 ]);
 
+const CONCURRENCY = Math.max(2, Math.min(8, os.cpus().length));
+
+/** Run `fn` over `items` with at most `limit` in flight. */
+export async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 const TIMEOUT = () => Number(process.env.MAGENTO_RUNNER_TIMEOUT_MS) || 180_000;
 
 interface Exec {
@@ -51,7 +62,20 @@ function exec(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv)
   });
 }
 
-async function findBin(root: string, candidates: string[]): Promise<string | null> {
+const binCache = new Map<string, Promise<string | null>>();
+
+/** Locate a binary (project-relative path or PATH lookup); cached per process. */
+function findBin(root: string, candidates: string[]): Promise<string | null> {
+  const key = `${root}\0${candidates.join("|")}`;
+  let p = binCache.get(key);
+  if (!p) {
+    p = lookupBin(root, candidates);
+    binCache.set(key, p);
+  }
+  return p;
+}
+
+async function lookupBin(root: string, candidates: string[]): Promise<string | null> {
   for (const c of candidates) {
     if (c.includes("/")) {
       const abs = path.join(root, c);
@@ -175,16 +199,19 @@ async function runStylelint(root: string, targets: string[]): Promise<RunnerResu
 }
 
 async function runComposerAudit(root: string): Promise<RunnerResult> {
-  const bin = await findBin(root, ["vendor/bin/composer", "composer", "composer.phar"]);
+  // Prefer the global composer: vendor/bin/composer is often an old 1.x without `audit`.
+  const bin = await findBin(root, ["composer", "vendor/bin/composer", "composer.phar"]);
   if (!bin) return { tool: "composer-audit", status: "not-installed", message: "composer not found on PATH.", findings: [] };
   if (!(await exists(path.join(root, "composer.lock")))) return { tool: "composer-audit", status: "skipped", message: "No composer.lock to audit.", findings: [] };
   const r = await exec(bin, ["audit", "--format=json", "--locked", "--no-interaction", "--no-plugins"], root);
   if (r.timedOut) return { tool: "composer-audit", status: "timeout", message: "composer audit timed out.", findings: [] };
   try {
-    const json = JSON.parse(r.stdout) as { advisories: Record<string, Array<{ title: string; cve?: string; severity?: string; affectedVersions: string; link?: string }>>; abandoned?: Record<string, string | null> };
+    type Advisory = { title: string; cve?: string; severity?: string; affectedVersions: string; link?: string };
+    const json = JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))) as { advisories: Record<string, Advisory[] | Record<string, Advisory>>; abandoned?: Record<string, string | null> };
     const findings: ReviewFinding[] = [];
     for (const [pkg, list] of Object.entries(json.advisories ?? {})) {
-      for (const a of list) {
+      // Composer emits a list or, after filtering, an object keyed by index.
+      for (const a of Array.isArray(list) ? list : Object.values(list)) {
         const sev: FindingSeverity = a.severity === "critical" ? "critical" : a.severity === "high" ? "high" : a.severity === "low" ? "low" : "medium";
         findings.push(finding("composer-audit", "composer.lock", 1, sev, `${pkg}: ${a.title}${a.cve ? ` (${a.cve})` : ""}`, a.cve ?? "advisory", "dependencies", `Upgrade ${pkg} outside ${a.affectedVersions}.`));
       }
@@ -203,13 +230,13 @@ async function runPhpLint(root: string, files: string[]): Promise<RunnerResult> 
   if (!bin) return { tool: "php-lint", status: "not-installed", message: "php not found on PATH.", findings: [] };
   const findings: ReviewFinding[] = [];
   const list = files.filter(f => /\.(php|phtml)$/.test(f)).slice(0, 400);
-  for (const f of list) {
+  await mapLimit(list, CONCURRENCY, async f => {
     const r = await exec(bin, ["-l", "-d", "display_errors=1", f], root);
     if (r.code !== 0) {
       const m = /(Parse error|Fatal error):\s*(.*?) in .* on line (\d+)/.exec(r.stdout + r.stderr);
       findings.push({ ...finding("php-lint", rel(root, f), m ? Number(m[3]) : 1, "critical", m ? `PHP syntax error: ${m[2]}` : "PHP syntax error", "syntax", "code-quality", R["PHP.SYNTAX_ERROR"].recommendation), ruleId: "PHP.SYNTAX_ERROR" });
     }
-  }
+  });
   return { tool: "php-lint", status: "ok", message: `php -l checked ${list.length} file(s); ${findings.length} with syntax errors.`, findings };
 }
 
@@ -231,10 +258,10 @@ async function walkXsd(dir: string, out: string[], depth = 0) {
   }
 }
 
-let catalogCache: { root: string; file: string; urns: Map<string, string> } | null = null;
+let catalogCache: { root: string; file: string; mapFile: string; urns: Map<string, string> } | null = null;
 
 /** Map Magento URNs to XSD files and write an XML catalog for xmllint. */
-export async function buildXsdCatalog(root: string): Promise<{ file: string; urns: Map<string, string> } | null> {
+export async function buildXsdCatalog(root: string): Promise<{ file: string; mapFile: string; urns: Map<string, string> } | null> {
   if (catalogCache && catalogCache.root === root) return catalogCache;
   const urns = new Map<string, string>();
   const frameworkRoots: Array<[string, string]> = [];
@@ -304,18 +331,49 @@ export async function buildXsdCatalog(root: string): Promise<{ file: string; urn
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "m2-review-xsd-"));
   const file = path.join(dir, "catalog.xml");
   await fs.writeFile(file, xml, "utf8");
-  catalogCache = { root, file, urns };
+  const mapFile = path.join(dir, "urns.json");
+  await fs.writeFile(mapFile, JSON.stringify(Object.fromEntries(urns)), "utf8");
+  catalogCache = { root, file, mapFile, urns };
   return catalogCache;
 }
 
+/** Validates XML files against XSDs with PHP's libxml (DOMDocument::schemaValidate), resolving urn:magento:* through a JSON map. */
+const PHP_XSD_VALIDATOR = `
+$map = json_decode(file_get_contents($argv[1]), true);
+libxml_set_external_entity_loader(function ($public, $system, $ctx) use ($map) {
+  if (is_string($system) && isset($map[$system])) return $map[$system];
+  return $system;
+});
+libxml_use_internal_errors(true);
+$out = [];
+foreach (json_decode(file_get_contents($argv[2]), true) as $job) {
+  libxml_clear_errors();
+  $doc = new DOMDocument();
+  $errors = [];
+  if (!@$doc->load($job[0], LIBXML_NONET)) {
+    foreach (libxml_get_errors() as $e) $errors[] = [$e->line, 'parser error: ' . trim($e->message)];
+  } elseif (!@$doc->schemaValidate($job[1])) {
+    foreach (libxml_get_errors() as $e) $errors[] = [$e->line, trim($e->message)];
+  }
+  $out[] = [$job[0], $errors];
+}
+echo json_encode($out);
+`;
+
+async function hasPhpDom(bin: string, root: string): Promise<boolean> {
+  const r = await exec(bin, ["-r", "echo class_exists('DOMDocument') ? 'yes' : 'no';"], root);
+  return r.stdout.trim() === "yes";
+}
+
 async function runXmllint(root: string, files: string[]): Promise<RunnerResult> {
-  const bin = await findBin(root, ["xmllint"]);
-  if (!bin) return { tool: "xmllint", status: "not-installed", message: "xmllint not found (install libxml2-utils).", findings: [] };
+  const xmllint = await findBin(root, ["xmllint"]);
+  const php = xmllint ? null : await findBin(root, ["php"]);
+  if (!xmllint && !(php && (await hasPhpDom(php, root)))) return { tool: "xmllint", status: "not-installed", message: "Neither xmllint (libxml2-utils) nor PHP with ext-dom found; XSD validation did not run.", findings: [] };
   const catalog = await buildXsdCatalog(root);
   if (!catalog) return { tool: "xmllint", status: "skipped", message: "Magento XSD files not found (vendor/magento or lib/internal missing); only built-in structural XML checks ran.", findings: [] };
   const findings: ReviewFinding[] = [];
-  let checked = 0;
   let unresolved = 0;
+  const jobs: Array<[string, string]> = [];
   for (const f of files.filter(x => x.endsWith(".xml")).slice(0, 500)) {
     let src: string;
     try {
@@ -330,15 +388,39 @@ async function runXmllint(root: string, files: string[]): Promise<RunnerResult> 
       unresolved++;
       continue;
     }
-    checked++;
-    const r = await exec(bin, ["--noout", "--nonet", "--catalogs", "--schema", xsd, f], root, { XML_CATALOG_FILES: catalog.file });
-    if (r.code === 0) continue;
-    for (const line of r.stderr.split("\n")) {
-      const m = /^(.*?):(\d+):\s*(?:element [^:]+:\s*)?(?:Schemas validity error|parser error)\s*:\s*(.*)$/.exec(line);
-      if (m) findings.push({ ...finding("xmllint", f, Number(m[2]), "high", `XSD: ${m[3].trim()}`, "xsd", "xml", R["XML.XSD_INVALID"].recommendation), ruleId: "XML.XSD_INVALID" });
+    jobs.push([f, xsd]);
+  }
+  const push = (f: string, line: number, msg: string) =>
+    findings.push({ ...finding("xmllint", f, line, "high", `XSD: ${msg}`, "xsd", "xml", R["XML.XSD_INVALID"].recommendation), ruleId: "XML.XSD_INVALID" });
+  if (xmllint) {
+    await mapLimit(jobs, CONCURRENCY, async ([f, xsd]) => {
+      const r = await exec(xmllint, ["--noout", "--nonet", "--catalogs", "--schema", xsd, f], root, { XML_CATALOG_FILES: catalog.file });
+      if (r.code === 0) return;
+      for (const line of r.stderr.split("\n")) {
+        const m = /^(.*?):(\d+):\s*(?:element [^:]+:\s*)?(?:Schemas validity error|parser error)\s*:\s*(.*)$/.exec(line);
+        if (m) push(f, Number(m[2]), m[3].trim());
+      }
+    });
+  } else if (jobs.length) {
+    // One PHP process validates every file (libxml, same engine as xmllint).
+    const jobsFile = path.join(path.dirname(catalog.file), `jobs-${process.pid}-${Date.now()}.json`);
+    await fs.writeFile(jobsFile, JSON.stringify(jobs.map(([f, xsd]) => [path.join(root, f), xsd])), "utf8");
+    try {
+      const r = await exec(php!, ["-d", "display_errors=stderr", "-r", PHP_XSD_VALIDATOR, catalog.mapFile, jobsFile], root);
+      if (r.timedOut) return { tool: "xmllint", status: "timeout", message: "XSD validation (php ext-dom) timed out.", findings: [] };
+      let out: Array<[string, Array<[number, string]>]>;
+      try {
+        out = JSON.parse(r.stdout);
+      } catch {
+        return { tool: "xmllint", status: "failed", message: (r.stderr || r.stdout).slice(0, 500), findings: [] };
+      }
+      for (const [abs, errors] of out) for (const [line, msg] of errors) push(rel(root, abs), line, msg);
+    } finally {
+      await fs.rm(jobsFile, { force: true });
     }
   }
-  return { tool: "xmllint", status: "ok", message: `xmllint validated ${checked} XML file(s) against Magento XSDs${unresolved ? `; ${unresolved} schema URN(s) not found locally` : ""}.`, findings };
+  const engine = xmllint ? "xmllint" : "PHP ext-dom (libxml; xmllint not installed)";
+  return { tool: "xmllint", status: "ok", message: `${engine} validated ${jobs.length} XML file(s) against Magento XSDs${unresolved ? `; ${unresolved} schema URN(s) not found locally` : ""}.`, findings };
 }
 
 export async function runRunner(tool: RunnerName, root: string, targets: string[], files: string[], opts: { phpstanLevel?: number } = {}): Promise<RunnerResult> {

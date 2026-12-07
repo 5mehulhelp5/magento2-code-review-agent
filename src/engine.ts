@@ -26,6 +26,20 @@ import { categoriesForKinds, ruleToItems, type ChecklistCategory } from "./check
 /** Files whose contents are never read or returned. */
 export const NEVER_READ = /(^|\/)(app\/etc\/env\.php|auth\.json|\.env(\.[\w.-]+)?|[\w.-]*\.(pem|key|p12|pfx))$/;
 
+/** File kinds a runner needs in scope; runners with none of them are skipped instantly. */
+const RUNNER_KINDS: Partial<Record<RunnerName, FileKind[]>> = {
+  phpcs: ["php", "phtml"],
+  phpstan: ["php"],
+  phpmd: ["php"],
+  "php-lint": ["php", "phtml"],
+  eslint: ["js", "requirejs-config"],
+  stylelint: ["less", "css"],
+  xmllint: ["xml"]
+};
+
+/** Runners used by default for a module / directory / diff review (fast, file-scoped; composer-audit is project-wide). */
+export const DEFAULT_SCOPED_RUNNERS: RunnerName[] = ["phpcs", "phpstan", "phpmd", "eslint", "stylelint", "php-lint", "xmllint"];
+
 export interface ReviewOptions {
   paths: string[];
   diff?: { base?: string; staged?: boolean; includeUntracked?: boolean; onlyChangedLines?: boolean };
@@ -47,7 +61,30 @@ export interface ReviewResult {
   truncated: boolean;
   changed?: ChangedFile[];
   preExistingInChangedFiles?: number;
+  /** What the scope contains (cron, api, layout, checkout, hyva-frontend, ...); selects the relevant AI-guided checks. */
+  facets: string[];
 }
+
+const PATH_FACETS: Array<[string, RegExp]> = [
+  ["cron", /(^|\/)(etc\/crontab\.xml|Cron\/)/],
+  ["queue", /(^|\/)etc\/(queue[\w_]*|communication)\.xml$|\/(Consumer|MessageQueue)\//],
+  ["api", /(^|\/)etc\/webapi\.xml$|\/Api\//],
+  ["graphql", /\.graphqls$|\/Model\/Resolver\//],
+  ["layout", /\/layout\/[^/]+\.xml$|\/page_layout\//],
+  ["ui", /\/ui_component\/|\/web\/template\/.+\.html$/],
+  ["db-schema", /(^|\/)etc\/db_schema\.xml$|\/Setup\//],
+  ["indexer", /(^|\/)etc\/(indexer|mview)\.xml$/],
+  ["admin", /\/adminhtml\/|(^|\/)etc\/(acl|adminhtml\/system)\.xml$/],
+  ["theme", /^app\/design\//]
+];
+const SOURCE_FACETS: Array<[string, RegExp]> = [
+  ["catalog", /Magento\\Catalog\\|ProductRepositoryInterface|\bcatalog_product/],
+  ["msi", /Magento\\Inventory|StockRegistryInterface|SourceItem|Salable|CatalogInventory/],
+  ["checkout", /Magento\\(Quote|Checkout)\\|\bquote_|\bcart\b/i],
+  ["customer", /Magento\\Customer\\/],
+  ["sales", /Magento\\Sales\\|OrderRepositoryInterface/],
+  ["integration", /\\(Curl|ClientInterface|Client\\Curl)\b|GuzzleHttp|curl_init|webhook|api[_-]?key/i]
+];
 
 export async function isMagentoRoot(root: string): Promise<boolean> {
   return (await exists(path.join(root, "app", "etc", "di.xml"))) || (await exists(path.join(root, "bin", "magento"))) || (await exists(path.join(root, "app", "bootstrap.php")));
@@ -150,6 +187,7 @@ export async function runReview(config: AppConfig, opts: ReviewOptions): Promise
   let skippedLarge = 0;
   let skippedSecret = 0;
   const reviewed: string[] = [];
+  const facets = new Set<string>();
 
   for (const rel of files) {
     if (NEVER_READ.test(rel)) {
@@ -184,6 +222,9 @@ export async function runReview(config: AppConfig, opts: ReviewOptions): Promise
     for (const f of r.findings) findings.push({ ...f, file: f.file ?? rel });
     if (r.facts) xmlFacts.set(rel, r.facts);
     if (["php", "xml", "graphqls", "phtml"].includes(kind)) sources.set(rel, source);
+    for (const [name, re] of PATH_FACETS) if (re.test(rel)) facets.add(name);
+    if (kind === "php" || kind === "xml" || kind === "phtml") for (const [name, re] of SOURCE_FACETS) if (!facets.has(name) && re.test(source)) facets.add(name);
+    if (ctx.frontend && ctx.frontend !== "unknown" && /\/view\/(frontend|base)\/|^app\/design\/frontend\//.test(rel)) facets.add(`${ctx.frontend}-frontend`);
   }
   if (skippedLarge) notes.push(`${skippedLarge} file(s) above MAGENTO_MAX_FILE_BYTES were skipped.`);
   if (skippedSecret) notes.push(`${skippedSecret} secrets file(s) (env.php, auth.json, .env, keys) were not read.`);
@@ -200,9 +241,16 @@ export async function runReview(config: AppConfig, opts: ReviewOptions): Promise
   if (opts.runners?.length) {
     const targets = opts.diff ? reviewed : (opts.paths.length ? opts.paths : ["."]).map(p => path.relative(root, resolveProjectPath(config, p)) || ".");
     const runnerTargets = targets.length === 1 && targets[0] === "." && (await isMagentoRoot(root)) ? ["app/code", "app/design"].filter(Boolean) : targets;
-    for (const tool of [...new Set(opts.runners)]) {
-      const kindTargets = tool === "eslint" ? runnerTargets.filter(t => !/\.(php|phtml|xml|less|css)$/.test(t)) : runnerTargets;
-      const r = await runRunner(tool, root, kindTargets, reviewed, { phpstanLevel: opts.phpstanLevel });
+    // External tools are independent processes: run them all at once.
+    const settled = await Promise.all(
+      [...new Set(opts.runners)].map(async tool => {
+        const needs = RUNNER_KINDS[tool];
+        if (needs && !needs.some(k => kinds[k])) return { tool, status: "skipped", message: `No ${needs.join("/")} files in scope.`, findings: [] } satisfies RunnerResult;
+        const kindTargets = tool === "eslint" ? runnerTargets.filter(t => !/\.(php|phtml|xml|less|css)$/.test(t)) : runnerTargets;
+        return runRunner(tool, root, kindTargets, reviewed, { phpstanLevel: opts.phpstanLevel });
+      })
+    );
+    for (const r of settled) {
       runnerResults.push(r);
       findings.push(...r.findings);
     }
@@ -228,7 +276,7 @@ export async function runReview(config: AppConfig, opts: ReviewOptions): Promise
   }
 
   const scope = opts.diff ? `Git diff${opts.diff.base ? ` against ${opts.diff.base}` : opts.diff.staged ? " (staged)" : " (working tree)"}: ${reviewed.length} changed file(s)` : `${(opts.paths.length ? opts.paths : ["."]).join(", ")}: ${reviewed.length} file(s)`;
-  return { scope, files: reviewed, kinds, frontend, findings: result, runnerResults, notes, truncated, changed, preExistingInChangedFiles: preExisting };
+  return { scope, files: reviewed, kinds, frontend, findings: result, runnerResults, notes, truncated, changed, preExistingInChangedFiles: preExisting, facets: [...facets].sort() };
 }
 
 /** Checklist categories relevant to the reviewed file kinds, with rule hit counts. */

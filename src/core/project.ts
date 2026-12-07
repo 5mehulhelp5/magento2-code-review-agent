@@ -91,3 +91,36 @@ export async function listCustomModules(config: AppConfig) {
   }
   return modules;
 }
+
+export interface ProjectSummary {
+  edition: string;
+  version?: string;
+  php?: string;
+}
+
+const summaryCache = new Map<string, Promise<ProjectSummary>>();
+
+/** Edition and installed version from composer.json / composer.lock (cached per root). */
+export function projectSummary(root: string): Promise<ProjectSummary> {
+  let p = summaryCache.get(root);
+  if (!p) {
+    p = (async () => {
+      const composer = await readJson(path.join(root, "composer.json"));
+      const lock = await readJson(path.join(root, "composer.lock"));
+      const require = (composer?.require ?? {}) as Record<string, string>;
+      const locked = new Map<string, string>();
+      for (const key of ["packages", "packages-dev"]) for (const pkg of (lock?.[key] ?? []) as Array<{ name: string; version: string }>) locked.set(pkg.name, pkg.version);
+      const has = (n: string) => n in require || locked.has(n);
+      const edition = has("magento/product-enterprise-edition") ? "Adobe Commerce" : has("magento/product-community-edition") ? "Magento Open Source" : "Magento (edition not determined)";
+      const version =
+        locked.get("magento/product-enterprise-edition") ??
+        locked.get("magento/product-community-edition") ??
+        locked.get("magento/magento2-base") ??
+        require["magento/product-enterprise-edition"] ??
+        require["magento/product-community-edition"];
+      return { edition, version, php: require.php };
+    })();
+    summaryCache.set(root, p);
+  }
+  return p;
+}

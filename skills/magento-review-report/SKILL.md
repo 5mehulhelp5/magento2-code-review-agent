@@ -22,8 +22,8 @@ Assessment ratings: 🟢 Good · 🟡 Fair · 🟠 Weak · 🔴 Poor. Roadmap pr
 
 ## How
 
-1. Collect evidence with `get_project_context`, `detect_frontend_stack`, then `review_git_diff`, `review_path` or `review_file`, optionally `run_static_analysis`, plus direct file reading.
-2. Walk the relevant checklist categories (`get_review_checklist`) and verify every candidate finding against the code.
+1. Collect evidence with one `review_path`, `review_git_diff` or `review_file` call: it includes project context, frontend stack, analyzer results and the relevant AI-guided checks.
+2. Verify the candidates and walk those checks by reading the flagged files in one batch.
 3. Call `format_review_report` with findings, assessment, roadmap and next steps (max 5).
 4. Return its Markdown unchanged. Without the tool, write exactly this layout:
 
