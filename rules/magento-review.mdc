@@ -1,0 +1,13 @@
+---
+description: Apply when the user asks to review, audit or assess Magento 2 / Adobe Commerce code (a project, module, folder, file or Git diff) with the magento-review MCP server.
+alwaysApply: false
+---
+
+# Magento reviews with the magento-review MCP server
+
+- Gather evidence with one MCP call that fits the scope: `review_path` for a module or folder, `review_git_diff` for a change, `review_file` for one file. Its response already holds project context, frontend stack and analyzer output, so do not call those tools again separately.
+- Open the flagged files and confirm each finding in the code before reporting it. Mark pattern-only risks "(verify manually)".
+- Judge frontend files against the stack the evidence reports for them. Hyvä code is never held to RequireJS or Knockout rules.
+- Never open, quote or print `app/etc/env.php`, `auth.json`, `.env` or keys. Say where a secret is, never its value.
+- Do not edit files during a review unless the user asks for fixes.
+- End every review with a single `format_review_report` call and return its Markdown unchanged: Review Findings, Overall Assessment, Roadmap Recommendations, Next Steps. The `magento-review-report` skill describes the layout.

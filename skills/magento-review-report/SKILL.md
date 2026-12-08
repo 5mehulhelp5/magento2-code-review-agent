@@ -1,3 +1,9 @@
+---
+name: magento-review-report
+description: >-
+  Formats the final answer of every Magento review done with the magento-review MCP as the fixed 4-section report (Review Findings, Overall Assessment, Roadmap Recommendations, Next Steps) through format_review_report. Use when finishing any Magento project, module, file or diff review, or when the user asks for the review report, a findings table, severity ratings or next steps. Explains how to choose severity, ratings, P0-P3 priorities and Implemented/Partial/Missing. Not for collecting evidence (use magento-code-review). Verified findings only, one row per issue with path:line, at most 5 next steps, never prints secret values.
+---
+
 # Magento Review Report Skill
 
 Use this format for the FINAL answer of every review made with this MCP (project, module, file or Git diff).
@@ -65,3 +71,10 @@ Assessment ratings: 🟢 Good · 🟡 Fair · 🟠 Weak · 🔴 Poor. Roadmap pr
 2. ...
 (maximum 5)
 ```
+
+## References
+
+Read a file only when the review needs it:
+
+- [references/severity-and-ratings.md](references/severity-and-ratings.md): when deciding severities, ratings, priorities or status labels.
+- [references/example-report.md](references/example-report.md): when checking what a finished report looks like.

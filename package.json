@@ -8,6 +8,7 @@
   },
   "files": [
     "dist",
+    "server",
     "README.md",
     "LICENSE"
   ],
@@ -20,14 +21,19 @@
     "dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "tsx --test tests/*.test.ts",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "bundle": "node scripts/bundle.mjs",
+    "build:all": "npm run build && npm run bundle"
   },
   "keywords": [
     "mcp",
     "magento",
     "adobe-commerce",
     "code-review",
-    "cursor"
+    "cursor",
+    "claude-code",
+    "claude-code-plugin",
+    "cursor-plugin"
   ],
   "license": "MIT",
   "dependencies": {
@@ -36,6 +42,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
   }

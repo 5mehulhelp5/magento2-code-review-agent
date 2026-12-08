@@ -1,6 +1,18 @@
+# Dependencies and local build output (the plugins run server/, which IS committed)
 node_modules/
 dist/
+coverage/
+*.tgz
+
+# Secrets and machine-local settings: never commit
 .env
+.env.*
+!.env.example
+auth.json
+.claude/settings.local.json
+
+# Editor and OS files
+.idea/
+.vscode/
 .DS_Store
 *.log
-coverage/

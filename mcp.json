@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "magento-review": {
+      "command": "node",
+      "args": ["${CURSOR_PLUGIN_ROOT}/server/magento-review-mcp.mjs"]
+    }
+  }
+}

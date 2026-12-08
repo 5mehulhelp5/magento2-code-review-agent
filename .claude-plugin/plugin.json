@@ -1,0 +1,20 @@
+{
+  "name": "magento2-code-review-agent",
+  "displayName": "Magento 2 Code Review Agent",
+  "version": "0.4.0",
+  "description": "Local, read-only Magento 2 / Adobe Commerce code review: an MCP server with parser-based PHP, XML (XSD), template, JS, LESS and config checks, a 30-category checklist, focused review skills and a fixed 4-section report.",
+  "author": {
+    "name": "Magento Architect AI contributors"
+  },
+  "license": "MIT",
+  "keywords": ["magento", "magento2", "adobe-commerce", "code-review", "mcp", "hyva", "security", "performance"],
+  "mcpServers": {
+    "magento-review": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/magento-review-mcp.mjs"],
+      "env": {
+        "MAGENTO_PROJECT_ROOT": "${CLAUDE_PROJECT_DIR}"
+      }
+    }
+  }
+}

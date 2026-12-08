@@ -52,3 +52,9 @@
 - comprehensive automated tests
 - documented security model
 - npm release and version pinning
+
+## v0.4.0 – Plugin packaging (delivered)
+- one repository installs as a Claude Code plugin (with marketplace) and as a Cursor plugin
+- MCP server bundled into a single file, so no install or build step for users
+- every skill has `name` / `description` frontmatter so it loads on matching requests
+- Cursor rule for the review workflow; install steps for both editors in README

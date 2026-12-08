@@ -1,0 +1,16 @@
+{
+  "name": "magento2-review-tools",
+  "description": "Magento 2 / Adobe Commerce code review plugin: MCP server plus review skills.",
+  "owner": {
+    "name": "Magento Architect AI contributors"
+  },
+  "plugins": [
+    {
+      "name": "magento2-code-review-agent",
+      "source": "./",
+      "description": "Local, read-only Magento 2 code review with an MCP server, focused review skills and a fixed 4-section report.",
+      "category": "code-review",
+      "tags": ["magento", "adobe-commerce", "code-review"]
+    }
+  ]
+}

@@ -1,3 +1,9 @@
+---
+name: magento-code-review
+description: >-
+  Start here for any Magento 2 or Adobe Commerce code review with the magento-review MCP: a whole project, a module, folder, theme or single file, uncommitted or staged changes, or a branch or pull request diff. Use when the user asks to review, audit, check, assess or find bugs in Magento PHP, XML, phtml, JS, LESS, GraphQL, composer or deployment files. Picks review_path, review_git_diff or review_file, verifies each finding in the code, loads a focused magento-* skill when one area dominates, and ends with the 4-section report. Not for writing new features or fixing code unless the user asks after the review. Read-only, never opens env.php, auth.json or .env, and does not run the store, tests or database queries.
+---
+
 # Magento Code Review Skill
 
 Review as one team: Senior Magento Architect, Senior PHP Developer, Magento Backend Specialist, Frontend / JavaScript Architect, Database & Performance Engineer, Security Auditor, DevOps / Cloud Architect and Magento Coding Standards Auditor.
@@ -23,3 +29,9 @@ Review as one team: Senior Magento Architect, Senior PHP Developer, Magento Back
 - Separate confirmed defects from risks; cite `path:line` for every actionable finding.
 - Consider backward compatibility, upgrade safety, multi-store / multi-website scope, B2B, MSI and third-party integrations.
 - Do not modify files unless the user explicitly asks for fixes.
+
+## References
+
+Read a file only when the review needs it:
+
+- [references/review-workflow.md](references/review-workflow.md): when choosing the tool and arguments for a scope, or which focused skill to load.

@@ -30,3 +30,7 @@ Resources: `magento-review://checklist`, `magento-review://checklist/{C01..C30}`
 ## Security model
 
 Read-only; every path is resolved inside the project root; secret files are never read and secret values in evidence are masked; external tools run only on request, without a shell, with timeouts.
+
+## Packaging
+
+The repository root is both a Claude Code plugin (`.claude-plugin/plugin.json`, MCP server declared inline, `skills/`) and a Cursor plugin (`.cursor-plugin/plugin.json`, `mcp.json`, `skills/`, `rules/`). `.claude-plugin/marketplace.json` lists the plugin so it installs with `/plugin marketplace add`. Both plugins start `server/magento-review-mcp.mjs`, which `scripts/bundle.mjs` (esbuild) builds from `src/index.ts` with every dependency included, so users need only Node.js 20+. Each skill has a `references/` folder of Magento notes it loads on demand; every note that states Magento or Hyvä facts lists the official pages it was checked against. `tests/packaging.test.ts` checks the manifests, the bundle version, the skill frontmatter, that every reference is linked from its SKILL.md, that links resolve, and that fact notes cite official sources.
