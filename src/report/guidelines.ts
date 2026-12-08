@@ -1,3 +1,4 @@
+import { REPORT_FOOTER } from "./format.js";
 /**
  * Shared review rules and output template. Used by the server instructions,
  * the `magento_code_review` prompt and skills/magento-review-report/SKILL.md.
@@ -48,7 +49,9 @@ export const REPORT_TEMPLATE = `# <Title> Review Report
 
 1. <top action, in implementation order>
 2. ...
-(maximum 5)`;
+(maximum 5)
+
+${REPORT_FOOTER}`;
 
 export const PERSONA_LINE =
   "Review as a combined Senior Magento Architect, Senior PHP Developer, Magento Backend Specialist, Frontend / JavaScript Architect, Database & Performance Engineer, Security Auditor, DevOps / Cloud Architect and Magento Coding Standards Auditor.";
@@ -59,7 +62,7 @@ export const REVIEW_PROCESS = [
   "3. Verify in one batch: read, in a single parallel batch, the files behind critical/high/medium candidates plus the module's entry points (controllers, plugins, observers, di.xml, templates). Use the Evidence column to confirm or drop low-severity rows without opening the file. Walk the listed AI-guided checks while reading those same files.",
   "4. Stay in scope: open Magento core/vendor code only when a candidate's verdict depends on it (e.g. a plugin target signature); never browse vendor to explore. Business-critical code (pricing, inventory/MSI, quote/checkout, orders, customers): check the callers and plugins inside the module and the di.xml/events.xml that wire it.",
   "5. Report tools that were not installed as a Partial/Missing roadmap item instead of guessing their results. Drop anything you could not verify; never remove a JS dependency only because it looks unused in one file.",
-  "6. Call `format_review_report` once with verified findings, the six-metric assessment, roadmap (Implemented/Partial/Missing) and max 5 next steps; return its Markdown unchanged. Never open or print secrets (env.php, auth.json, .env, keys)."
+  "6. Call `format_review_report` once with verified findings, the six-metric assessment, roadmap (Implemented/Partial/Missing) and max 5 next steps; return its Markdown unchanged, including the closing \"Thanks for using\" footer: do not drop, reword or add analyzer notes or any other text after it. Never open or print secrets (env.php, auth.json, .env, keys)."
 ];
 
 export const SERVER_INSTRUCTIONS = [
@@ -73,6 +76,8 @@ export const SERVER_INSTRUCTIONS = [
   "3. Roadmap Recommendations table (Priority, Feature / Improvement, Expected Benefit)",
   "4. Next Steps (top 5 actions in implementation order)",
   "Severity: 🔴 Critical · 🟠 High · 🟡 Medium · 🔵 Low · 🟢 Good.",
+  "",
+  "Project root: the server already uses the folder the editor opened (or the nearest parent holding bin/magento or app/etc/di.xml) and names it in every tool result. Do not inspect processes, environment variables or MCP config, and do not create symlinks or folders to find or change the root: just call the tools.",
   "",
   "Review process:",
   ...REVIEW_PROCESS,

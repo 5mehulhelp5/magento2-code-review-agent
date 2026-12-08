@@ -33,7 +33,8 @@ test("Claude Code and Cursor manifests agree with package.json", () => {
     assert.equal(manifest.name, pkg.name);
     assert.equal(manifest.version, pkg.version);
   }
-  assert.match(read("src/index.ts"), new RegExp(`version: "${pkg.version.replace(/\./g, "\\.")}"`), "src/index.ts reports a different version");
+  assert.match(read("src/version.ts"), new RegExp(`VERSION = "${pkg.version.replace(/\./g, "\\.")}"`), "src/version.ts reports a different version");
+  assert.match(read("src/index.ts"), /version: VERSION/, "src/index.ts must report VERSION");
   const lock = json("package-lock.json");
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[""].version, pkg.version);

@@ -69,3 +69,17 @@ test("maps heuristic findings into the report layout", () => {
   assert.match(md, /`app\/code\/V\/M\/X\.php:2` \| Direct ObjectManager usage detected \(verify manually\)/);
   assert.match(md, /`app\/code\/V\/M\/X\.php:3`/);
 });
+
+test("every report ends with the closing footer and prints no notes block", async () => {
+  const { REPORT_FOOTER } = await import("../src/report/format.js");
+  const { readFileSync } = await import("node:fs");
+  const md = renderReviewReport({ findings: [base], nextSteps: ["Fix it"], notes: ["Analyzers: phpcs 9"] } as never);
+  assert.ok(md.trimEnd().endsWith(REPORT_FOOTER), "footer must be the last lines");
+  assert.ok(md.indexOf("## 4. Next Steps") < md.indexOf(REPORT_FOOTER));
+  assert.ok(!md.includes("Analyzers: phpcs 9"), "notes are no longer printed");
+  assert.ok(REPORT_FOOTER.includes("Thanks for using [Rohan Hapani](https://rohanhapani.com/)'s Magento 2 Code Review Agent MCP!"));
+  assert.doesNotMatch(REPORT_FOOTER, /v\d+\.\d+/, "footer carries no version");
+  for (const f of ["skills/magento-review-report/SKILL.md", "skills/magento-review-report/references/example-report.md"]) {
+    assert.ok(readFileSync(new URL(`../${f}`, import.meta.url), "utf8").includes(REPORT_FOOTER), `${f} must show the current footer`);
+  }
+});

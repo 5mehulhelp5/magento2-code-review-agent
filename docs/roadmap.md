@@ -59,3 +59,9 @@
 - every skill has `name` / `description` frontmatter so it loads on matching requests
 - Cursor rule for the review workflow; install steps for both editors in README
 - `references/` folder for every skill, checked against the official Adobe Commerce and Hyvä docs
+
+## v0.6.0 – Project root and report footer (delivered)
+- the open folder is the project root; a subfolder walks up to the folder holding `bin/magento` or `app/etc/di.xml`
+- an unexpanded `${...}` or missing `MAGENTO_PROJECT_ROOT` is ignored instead of breaking the server
+- every tool result names the project root it used, so agents never search for it
+- every report ends with a closing footer, which replaces the old analyzer notes block

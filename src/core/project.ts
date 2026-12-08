@@ -6,7 +6,7 @@ export function resolveProjectPath(config: AppConfig, requestedPath = "."): stri
   const root = path.resolve(config.projectRoot);
   const target = path.resolve(root, requestedPath);
   if (target !== root && !target.startsWith(root + path.sep)) {
-    throw new Error("Requested path is outside MAGENTO_PROJECT_ROOT.");
+    throw new Error(`Requested path is outside the project root ${root}.`);
   }
   return target;
 }

@@ -47,6 +47,11 @@ Load this when you want to see what a complete `format_review_report` result loo
 4. Add integration tests for coupon application
 5. Generate db_schema_whitelist.json
 
+---
+
+🛡️ **Thanks for using [Rohan Hapani](https://rohanhapani.com/)'s Magento 2 Code Review Agent MCP!**  
+_Clean code. Secure checkout. Happy customers._ 🛒✨
+
 
 ## The input that produced it
 

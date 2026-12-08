@@ -163,7 +163,7 @@ export async function runReview(config: AppConfig, opts: ReviewOptions): Promise
   let changed: ChangedFile[] | undefined;
 
   if (opts.diff) {
-    if (!(await isGitRepo(root))) throw new Error("MAGENTO_PROJECT_ROOT is not a Git repository.");
+    if (!(await isGitRepo(root))) throw new Error(`Project root ${root} is not a Git repository.`);
     changed = await changedFiles(root, opts.diff);
     const prefixes = (opts.paths.length ? opts.paths : ["."]).map(p => path.relative(root, resolveProjectPath(config, p)).split(path.sep).join("/"));
     changed = changed.filter(c => fileKind(c.path) && prefixes.some(p => p === "" || c.path === p || c.path.startsWith(p + "/")));

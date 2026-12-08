@@ -45,6 +45,5 @@ export const reviewReportShape = {
       })
     )
     .optional(),
-  nextSteps: z.array(z.string().min(1)).optional().describe("Top actions in implementation order; only the first 5 are shown"),
-  notes: z.array(z.string()).optional().describe("Short caveats, e.g. heuristic-only scan")
+  nextSteps: z.array(z.string().min(1)).optional().describe("Top actions in implementation order; only the first 5 are shown")
 };

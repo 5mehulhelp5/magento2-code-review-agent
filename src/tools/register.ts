@@ -51,7 +51,37 @@ const runnerEnum = z.enum(RUNNERS as [RunnerName, ...RunnerName[]]);
 const formatArg = z.enum(["markdown", "json"]).default("markdown").describe("markdown: evidence report with candidate findings and checklist coverage; json: raw findings");
 const maxFindingsArg = z.number().int().positive().max(5000).default(300).describe("Maximum findings to include (highest severity first)");
 
-export function registerTools(server: McpServer, config: AppConfig) {
+type ToolResult = { content: Array<{ type: string; text?: string }>; isError?: boolean };
+
+/** Tools whose output is the user's final report and must stay exactly as rendered. */
+const NO_ROOT_LINE = new Set(["format_review_report"]);
+
+/**
+ * Wraps registerTool so every tool result names the project root it used.
+ * The agent then never needs to look for the root itself (processes, env vars, symlinks).
+ */
+export function withProjectRoot(server: McpServer, root: string): McpServer {
+  const line = { type: "text" as const, text: `Project root used: ${root}` };
+  const original = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  const wrapped = (name: string, meta: unknown, cb: (...a: unknown[]) => Promise<ToolResult> | ToolResult) => {
+    if (NO_ROOT_LINE.has(name)) return original(name, meta, cb);
+    return original(name, meta, async (...a: unknown[]) => {
+      try {
+        const r = await cb(...a);
+        return { ...r, content: [...r.content, line] };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { isError: true, content: [{ type: "text" as const, text: message }, line] };
+      }
+    });
+  };
+  return new Proxy(server, {
+    get: (target, prop, receiver) => (prop === "registerTool" ? wrapped : Reflect.get(target, prop, receiver))
+  });
+}
+
+export function registerTools(rawServer: McpServer, config: AppConfig) {
+  const server = withProjectRoot(rawServer, config.projectRoot);
   server.registerTool(
     "detect_magento_project",
     {
@@ -224,7 +254,7 @@ export function registerTools(server: McpServer, config: AppConfig) {
     {
       title: "Format Review Report",
       description:
-        "Render the final review as Markdown in the standard four-section layout: 1. Review Findings, 2. Overall Assessment, 3. Roadmap Recommendations, 4. Next Steps. Sorts by severity, merges duplicates and caps Next Steps at 5. Pass verified findings only, then return the output unchanged as the final answer.",
+        "Render the final review as Markdown in the standard four-section layout: 1. Review Findings, 2. Overall Assessment, 3. Roadmap Recommendations, 4. Next Steps. Sorts by severity, merges duplicates and caps Next Steps at 5. Pass verified findings only, then return the output unchanged as the final answer, including its closing footer, with nothing added after it.",
       inputSchema: reviewReportShape
     },
     async report => markdown(renderReviewReport(report))
