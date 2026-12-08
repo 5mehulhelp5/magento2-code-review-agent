@@ -10,7 +10,7 @@ async function main() {
   const server = new McpServer(
     {
       name: "magento2-code-review-agent",
-      version: "0.4.0"
+      version: "0.5.0"
     },
     { instructions: SERVER_INSTRUCTIONS }
   );

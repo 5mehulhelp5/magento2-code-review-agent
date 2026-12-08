@@ -53,8 +53,9 @@
 - documented security model
 - npm release and version pinning
 
-## v0.4.0 – Plugin packaging (delivered)
+## v0.5.0 – Plugin packaging and skill references (delivered)
 - one repository installs as a Claude Code plugin (with marketplace) and as a Cursor plugin
 - MCP server bundled into a single file, so no install or build step for users
 - every skill has `name` / `description` frontmatter so it loads on matching requests
 - Cursor rule for the review workflow; install steps for both editors in README
+- `references/` folder for every skill, checked against the official Adobe Commerce and Hyvä docs
